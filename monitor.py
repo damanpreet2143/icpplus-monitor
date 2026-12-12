@@ -11,8 +11,8 @@ repeatedly). For each client profile in data/profiles.json, it:
      Extranjeria" flow for Barcelona (province -> sin certificado ->
      procedure -> calendar).
   2. Decides whether appointment slots seem to be available.
-  3. If available, sends an email with a direct link and updates
-     data/status.json so the dashboard (GitHub Pages) shows an alert.
+  3. If available, sends an email + Telegram alert with a direct link and
+     updates data/status.json so the dashboard (GitHub Pages) shows an alert.
 
 It does NOT solve CAPTCHAs and does NOT submit any booking form - that part
 is always done manually by you, quickly, after the alert.
@@ -24,6 +24,7 @@ import random
 import smtplib
 import sys
 import time
+import urllib.request
 from datetime import datetime, timezone
 from email.mime.text import MIMEText
 
@@ -67,6 +68,9 @@ SMTP_PORT = 587
 SMTP_USER = os.environ.get("GMAIL_EMAIL", "")        # e.g. realtoreelshorts@gmail.com
 SMTP_PASS = os.environ.get("GMAIL_APP_PASSWORD", "")  # 16-char app password
 ALERT_TO = os.environ.get("ALERT_EMAIL_TO", "") or SMTP_USER
+
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
 
 
 def human_delay(a: float = 0.4, b: float = 1.0) -> None:
@@ -177,6 +181,29 @@ def send_email(subject: str, body: str) -> None:
         print(f"Email send error: {e}")
 
 
+def send_telegram(message: str) -> None:
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        print("Telegram not configured - skipping Telegram alert.")
+        return
+    try:
+        url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+        payload = json.dumps({
+            "chat_id": TELEGRAM_CHAT_ID,
+            "text": message,
+            "disable_web_page_preview": True,
+        }).encode("utf-8")
+
+        req = urllib.request.Request(
+            url,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            print(f"Telegram send status: {resp.status}")
+    except Exception as e:
+        print(f"Telegram send error: {e}")
+
+
 def load_profiles() -> list:
     with open(PROFILES_FILE, "r", encoding="utf-8") as f:
         return json.load(f)
@@ -283,6 +310,7 @@ def main():
                 f"and submit FAST - slots disappear in seconds!"
             )
             send_email(subject, body)
+            send_telegram(body)
 
         # Small pause between profiles to avoid hammering the site back-to-back
         human_delay(1.5, 3)
